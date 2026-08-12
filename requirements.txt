@@ -1,7 +1,12 @@
+# ─── Runtime-only dependencies for inference serving ───────────────────────
+# Training-only packages (datasets, scikit-learn, tqdm) have been intentionally
+# removed — they are imported only by train_dp_with_sweep.py, NOT by
+# app/main.py, app/inference.py, or app/model.py.
+#
+# torch is pinned to the CPU-only build; see Dockerfile for installation details.
+# ────────────────────────────────────────────────────────────────────────────
+
 torch>=2.1.0
 fastapi>=0.110.0
 uvicorn[standard]>=0.29.0
 pydantic>=2.6.0
-datasets>=2.18.0
-scikit-learn>=1.4.0
-tqdm>=4.66.0

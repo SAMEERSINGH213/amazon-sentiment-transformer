@@ -202,9 +202,9 @@ Runs sentiment inference on multiple texts in a single request.
 **Response:**
 ```json
 {
-  "predictions": [
-    {"label": "positive", "confidence": 0.97},
-    {"label": "negative", "confidence": 0.94}
+  "results": [
+    {"label": "positive", "confidence": 0.97, "probabilities": {"negative": 0.03, "positive": 0.97}},
+    {"label": "negative", "confidence": 0.94, "probabilities": {"negative": 0.94, "positive": 0.06}}
   ]
 }
 ```
@@ -213,16 +213,16 @@ Runs sentiment inference on multiple texts in a single request.
 
 ## Deployment
 
-The backend is deployed on **Hugging Face Spaces (Docker)**, chosen over Render's free tier due to the 512 MB RAM ceiling on Render's free plan being tight for a ~236 MB checkpoint plus PyTorch's runtime memory overhead. Hugging Face Spaces' free CPU tier offers more comfortable headroom for this model size and stays available without a sleep/cold-start cycle.
+The backend is deployed on **Render** (Docker runtime, free CPU tier). The Docker image installs only inference-only dependencies (`torch`, `fastapi`, `uvicorn`, `pydantic`) to stay within Render's memory limits — training-only packages (`datasets`, `scikit-learn`, `tqdm`) are intentionally excluded from `requirements.txt`.
 
-**Live URL:** `<add deployed Space URL here once live>`
+**Live URL:** https://amazon-sentiment-transformer.onrender.com
 
 **Start command:**
 ```bash
 uvicorn app.main:app --host 0.0.0.0 --port $PORT
 ```
 
-Auto-redeploy is enabled on push to the connected GitHub repository's main branch.
+Auto-redeploy is enabled on push to the connected GitHub repository's **master** branch.
 
 ---
 
@@ -258,5 +258,5 @@ Auto-redeploy is enabled on push to the connected GitHub repository's main branc
 - **Model:** PyTorch (custom Transformer implementation, no pretrained weights)
 - **Backend:** FastAPI, Uvicorn
 - **Training environment:** Kaggle (GPU T4×2)
-- **Deployment:** Hugging Face Spaces (Docker)
+- **Deployment:** Render (Docker)
 - **Dataset:** Amazon Polarity (via Hugging Face `datasets`)
