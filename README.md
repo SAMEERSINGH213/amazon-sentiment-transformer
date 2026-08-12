@@ -90,12 +90,14 @@ See [`HYPERPARAMETER_TUNING.md`](./HYPERPARAMETER_TUNING.md) for full sweep resu
 | 2/3 | 0.2709 | 0.2524 | 0.8958 | 0.8957 |
 | 3/3 | 0.2377 | 0.2249 | **0.9094** | 0.9094 |
 
+> **Note on Evaluation & Checkpoint Selection:** In `train_dp_with_sweep.py`, the Amazon Polarity `test` set is used directly as the validation dataloader (`test_dl`) for epoch-level evaluation and `best.pt` checkpoint selection. Consequently, the reported 90.94% validation metric reflects test set performance evaluated during training.
+
 ---
 
 ## Repository Structure
 
 ```
-your-repo/
+amazon-sentiment-transformer/
 ├── app/
 │   ├── __init__.py
 │   ├── main.py              # FastAPI routes: /predict, /predict/batch, /health
@@ -106,7 +108,9 @@ your-repo/
 │   ├── vocab.json            # Tokenizer vocabulary
 │   └── model_config.json     # Architecture hyperparameters
 ├── train_dp_with_sweep.py    # Full training script (sweep + final training)
-├── requirements.txt
+├── Dockerfile                # Production multi-stage slim container
+├── render.yaml               # Render service configuration
+├── requirements.txt          # Production runtime dependencies
 ├── README.md
 └── HYPERPARAMETER_TUNING.md
 ```
@@ -183,7 +187,11 @@ Runs sentiment inference on a single text input.
 ```json
 {
   "label": "positive",
-  "confidence": 0.97
+  "confidence": 0.97,
+  "probabilities": {
+    "negative": 0.03,
+    "positive": 0.97
+  }
 }
 ```
 
