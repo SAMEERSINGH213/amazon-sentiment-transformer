@@ -1,0 +1,7 @@
+services:
+  - type: web
+    name: amazon-sentiment-transformer
+    env: docker
+    plan: free
+    healthCheckPath: /health
+    autoDeploy: true
