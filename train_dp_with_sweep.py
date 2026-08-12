@@ -10,6 +10,8 @@ from collections import Counter
 from tqdm import tqdm
 import math, time
 
+os.environ["RUN_SWEEP"] = "0"  # <<< CHANGED: skip the sweep, go straight to safer final training
+
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 print("Using device:", device)
 print("GPUs visible:", torch.cuda.device_count())
@@ -41,7 +43,6 @@ print("Vocab size:", vocab_size)
 checkpoint_dir = "checkpoints"
 os.makedirs(checkpoint_dir, exist_ok=True)
 
-# Save vocab immediately so the FastAPI backend can tokenize identically at inference time
 with open(os.path.join(checkpoint_dir, "vocab.json"), "w") as f:
     json.dump(vocab, f)
 print("Vocab saved to checkpoints/vocab.json")
@@ -71,11 +72,9 @@ class PolarityDataset(Dataset):
 
 max_len = 64
 
-# Full train/test datasets, used for the final full training run
 train_ds = PolarityDataset(train_data, max_len)
 test_ds = PolarityDataset(test_data, max_len)
 
-# Smaller subset datasets, used only for fast hyperparameter sweep trials
 SWEEP_TRAIN_SIZE = 300_000
 SWEEP_VAL_SIZE = 30_000
 sweep_train_ds = PolarityDataset(train_data.select(range(SWEEP_TRAIN_SIZE)), max_len)
@@ -208,12 +207,11 @@ class TransformerClassifier(nn.Module):
         return self.classifier(pooled)
 
 
-# Fixed architecture hyperparameters (not swept — see HYPERPARAMETER_TUNING.md for reasoning)
 d_model = 384
 num_heads = 8
 num_layers = 6
 d_ff = 1536
-latent_dim = 96     # d_model // 4 — the compressed KV dimension
+latent_dim = 96
 
 def build_model(dropout):
     m = TransformerClassifier(vocab_size, d_model, num_heads, num_layers, d_ff,
@@ -275,10 +273,6 @@ def train_one_epoch(model, dl, optimizer, criterion, scaler, max_lr_for_stabilit
             logits = model(input_ids, attention_mask)
             loss = criterion(logits, labels)
 
-        # NaN/Inf guard: if this batch's loss has already diverged, skip the
-        # update entirely rather than let corrupted gradients poison the
-        # model weights (once weights go NaN, every subsequent batch stays
-        # NaN too — there's no recovering without this check).
         if not torch.isfinite(loss):
             nan_batches_skipped += 1
             if nan_batches_skipped > 20:
@@ -294,13 +288,6 @@ def train_one_epoch(model, dl, optimizer, criterion, scaler, max_lr_for_stabilit
         scaler.unscale_(optimizer)
         grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
 
-        # Skip the optimizer step if gradients themselves are non-finite
-        # (can happen even when loss was finite, due to fp16 overflow).
-        # NOTE: scaler.update() must still be called every iteration after
-        # unscale_() was invoked, even when we skip step() — otherwise the
-        # scaler's internal "already unscaled" flag isn't reset and the
-        # *next* batch's unscale_() call crashes with "unscale_() has
-        # already been called since the last update()".
         if not torch.isfinite(grad_norm):
             nan_batches_skipped += 1
             scaler.update()
@@ -321,15 +308,6 @@ def train_one_epoch(model, dl, optimizer, criterion, scaler, max_lr_for_stabilit
 
 
 # ---------------- 6. HYPERPARAMETER SWEEP ----------------
-# Fast, cheap trials on a data subset (1 epoch each) to pick lr / dropout / batch_size
-# before committing to the full 3-epoch run on the full dataset.
-# See HYPERPARAMETER_TUNING.md for the reasoning behind this approach.
-
-# NOTE: lr=1e-3 was tried in an earlier version of this sweep and, despite
-# winning the short 1-epoch proxy trial, diverged to NaN loss during the
-# full 3-epoch run. A config that looks best on a short trial can still be
-# unstable over a longer run — short proxy trials are a fast noisy signal,
-# not a stability guarantee. lr is capped at 5e-4 here for that reason.
 SWEEP_CONFIGS = [
     {"lr": 1e-4, "dropout": 0.1, "batch_size": 128},
     {"lr": 3e-4, "dropout": 0.1, "batch_size": 128},
@@ -372,11 +350,9 @@ def run_sweep():
         results.append({**cfg, "train_loss": train_loss, "val_loss": val_loss,
                          "val_acc": val_acc, "val_f1": val_f1, "time_sec": elapsed})
 
-        # free trial model/optimizer memory before next trial
         del trial_model, trial_optimizer, trial_scaler
         torch.cuda.empty_cache()
 
-    # Save results to CSV for the report / interview
     with open(sweep_results_path, "w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=list(results[0].keys()))
         writer.writeheader()
@@ -395,10 +371,14 @@ if RUN_SWEEP:
     best_dropout = best_cfg["dropout"]
     best_batch_size = best_cfg["batch_size"]
 else:
-    # Skip sweep, use defaults (set RUN_SWEEP=1 env var to enable sweep)
-    best_lr, best_dropout, best_batch_size = 3e-4, 0.1, 128
+    # Skip sweep — use known architecture defaults, but with LR lowered.
+    # Both 3e-4 and 5e-4 diverged (NaN loss) during full-length training in
+    # earlier runs, so we drop well below both rather than splitting the
+    # difference. 1e-4 was the lowest value tested in the sweep and is the
+    # one empirically-safe data point available.
+    best_lr, best_dropout, best_batch_size = 1e-4, 0.1, 128  # <<< CHANGED: was 3e-4
+    print("RUN_SWEEP=0: using fixed config with reduced LR:", best_lr)
 
-# Save the chosen final config alongside the model, for the FastAPI backend and the record
 model_config = {
     "vocab_size": vocab_size, "d_model": d_model, "num_heads": num_heads,
     "num_layers": num_layers, "d_ff": d_ff, "num_classes": num_classes,
@@ -436,9 +416,6 @@ if os.path.exists(latest_ckpt_path):
     print("Found existing checkpoint — checking validity before resuming...")
     ckpt = torch.load(latest_ckpt_path, map_location=device)
 
-    # Refuse to resume from a checkpoint saved mid-divergence (NaN val_loss).
-    # Loading corrupted weights/optimizer state back in guarantees every
-    # subsequent batch stays NaN too — starting fresh is the only real fix.
     ckpt_val_loss = ckpt.get("val_loss", float("nan"))
     if not math.isfinite(ckpt_val_loss):
         print("  [WARNING] Existing checkpoint has non-finite val_loss "
@@ -452,6 +429,12 @@ if os.path.exists(latest_ckpt_path):
         best_val_acc = ckpt["best_val_acc"]
         print(f"Resumed from epoch {start_epoch}, best_val_acc so far: {best_val_acc:.4f}")
 
+        # Resuming restores the OLD optimizer LR from the checkpoint, which
+        # may be the LR that diverged. Force it back to our safer best_lr.
+        for g in optimizer.param_groups:  # <<< CHANGED: added this block
+            g["lr"] = best_lr
+        print("Optimizer LR after resume, forced to:", optimizer.param_groups[0]["lr"])
+
 for epoch in range(start_epoch, num_epochs):
     start_time = time.time()
     avg_train_loss = train_one_epoch(model, train_dl, optimizer, criterion, scaler)
@@ -461,9 +444,6 @@ for epoch in range(start_epoch, num_epochs):
     print(f"Epoch {epoch+1}/{num_epochs} | Train Loss: {avg_train_loss:.4f} | "
           f"Val Loss: {val_loss:.4f} | Val Acc: {val_acc:.4f} | Val Macro F1: {val_f1:.4f} | Time: {elapsed:.1f}s")
 
-    # Guard against saving a diverged (NaN) checkpoint as "best" — a NaN
-    # loss with val_acc landing near 0.5 on this binary task means the
-    # model collapsed to random guessing, not a genuine improvement.
     if not math.isfinite(val_loss) or not math.isfinite(avg_train_loss):
         print("  [ERROR] Training has diverged (NaN loss detected) — stopping. "
               "Lower the learning rate and restart. Not saving this as best checkpoint.")
