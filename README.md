@@ -162,7 +162,9 @@ Returns service status and model metadata.
 ```json
 {
   "status": "ok",
-  "val_accuracy": 0.9071
+  "val_accuracy": 0.9094,
+  "val_f1": 0.9094,
+  "device": "cpu"
 }
 ```
 
@@ -215,7 +217,8 @@ Runs sentiment inference on multiple texts in a single request.
 
 The backend is deployed on **Render** (Docker runtime, free CPU tier). The Docker image installs only inference-only dependencies (`torch`, `fastapi`, `uvicorn`, `pydantic`) to stay within Render's memory limits — training-only packages (`datasets`, `scikit-learn`, `tqdm`) are intentionally excluded from `requirements.txt`.
 
-**Live URL:** https://amazon-sentiment-transformer.onrender.com
+**Live API URL:** https://amazon-sentiment-transformer.onrender.com  
+**Interactive Swagger UI Docs:** https://amazon-sentiment-transformer.onrender.com/docs
 
 **Start command:**
 ```bash
