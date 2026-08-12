@@ -1,0 +1,13 @@
+{
+  "vocab_size": 30000,
+  "d_model": 384,
+  "num_heads": 8,
+  "num_layers": 6,
+  "d_ff": 1536,
+  "num_classes": 2,
+  "max_len": 64,
+  "latent_dim": 96,
+  "dropout": 0.1,
+  "lr": 0.0001,
+  "batch_size": 128
+}
