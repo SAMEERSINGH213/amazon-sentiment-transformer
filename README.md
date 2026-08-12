@@ -2,7 +2,7 @@
 
 A binary sentiment classifier built from scratch in PyTorch, using a Transformer encoder with **Multi-Head Latent Attention (MLA)** — the low-rank KV compression technique introduced in DeepSeek-V2 — in place of standard multi-head attention, and **RMSNorm** in place of LayerNorm. Trained on the Amazon Polarity dataset and served via a FastAPI backend.
 
-**Validation Accuracy: 90.71%**
+**Validation Accuracy: 90.94%**
 
 ---
 
@@ -88,7 +88,7 @@ See [`HYPERPARAMETER_TUNING.md`](./HYPERPARAMETER_TUNING.md) for full sweep resu
 |---|---|---|---|---|
 | 1/3 | 0.3377 | 0.2879 | 0.8776 | 0.8775 |
 | 2/3 | 0.2709 | 0.2524 | 0.8958 | 0.8957 |
-| 3/3 | 0.2377 | 0.2291 | **0.9071** | 0.9071 |
+| 3/3 | 0.2377 | 0.2249 | **0.9094** | 0.9094 |
 
 ---
 
