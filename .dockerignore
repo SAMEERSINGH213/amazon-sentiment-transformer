@@ -1,0 +1,50 @@
+# Git internals
+.git
+.gitattributes
+
+# Python bytecode / caches
+__pycache__/
+*.py[cod]
+*.pyc
+*.pyo
+.pytest_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Training script (not needed for inference)
+train_dp_with_sweep.py
+
+# Training artifacts and large data
+results/
+
+# Duplicate / legacy files from pre-restructure (the (1)-suffix originals)
+"main (1).py"
+"model (1).py"
+"inference (1).py"
+"requirements (1).txt"
+"train_dp_with_sweep (3).py"
+"README (1).md"
+"README (2).md"
+
+# Notebooks and IDE config
+*.ipynb
+.ipynb_checkpoints/
+.vscode/
+.idea/
+
+# OS artifacts
+.DS_Store
+Thumbs.db
+
+# requirements.txt for training (full deps) — Docker uses requirements.inference.txt
+# requirements.txt is intentionally NOT excluded; render.yaml references it.
+# But training-only extras are excluded via requirements.inference.txt in the Dockerfile.
+
+# Hugging Face datasets cache
+*.json.lock
+
+# Local test output
+*.log
